@@ -56,10 +56,10 @@ class AgentsLLM:
             for chunk in responses:
                 content = chunk.choices[0].delta.content
                 if content:
-                    print(content, end="", flush=True)
+                    # print(content, end="", flush=True)
                     collected_content.append(content)
 
-            print()
+            # print()
             return "".join(collected_content)
 
         except Exception as e:

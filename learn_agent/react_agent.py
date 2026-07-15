@@ -50,8 +50,7 @@ class ReActAgent:
     def run(self, question: str):
         self.history = []
         curr_step = 0
-        while curr_step < self.max_steps:
-            curr_step += 1
+        for curr_step in range(self.max_steps):
             print(f"--- step: {curr_step} ---")
 
             tools_desc = self.tool_executor.getAvailableTools()
