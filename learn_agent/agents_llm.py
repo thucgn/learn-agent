@@ -1,7 +1,6 @@
 import logging
 import os
 from typing import List, Optional
-
 from dotenv import load_dotenv
 from openai import OpenAI
 from openai.types.chat import ChatCompletionMessageParam
@@ -10,13 +9,13 @@ from .perf import timer
 
 logger = logging.getLogger(__name__)
 
-load_dotenv()
-
 LLM_API_KEY_ENV: str = "LLM_API_KEY"
 LLM_MODEL_ID_ENV: str = "LLM_MODEL_ID"
 LLM_BASE_URL_ENV: str = "LLM_BASE_URL"
 LLM_TIMEOUT_ENV: str = "LLM_TIMEOUT"
 DEFAULT_LLM_TIME_OUT: int = 30
+
+load_dotenv()
 
 
 class AgentsLLM:
@@ -39,7 +38,7 @@ class AgentsLLM:
         self.model = model_id or "deepseek-v4-flash"
         self.client = OpenAI(api_key=api_key, base_url=base_url, timeout=timeout)
 
-    @timer
+    # @timer
     def think(
         self, messages: List[ChatCompletionMessageParam], temperature: float = 0
     ) -> Optional[str]:
