@@ -2,7 +2,7 @@ import functools
 import logging
 import time
 from contextlib import contextmanager
-from typing import Callable
+from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 

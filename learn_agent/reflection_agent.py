@@ -1,7 +1,7 @@
 from __future__ import annotations
 from .agents_llm import AgentsLLM
 from enum import Enum
-from typing import List, Dict, Any, Optional
+from typing import Any
 
 
 class Memory:
@@ -10,14 +10,14 @@ class Memory:
         REFLECTION = 2
 
     def __init__(self):
-        self.records: List[Dict[str, Any]] = []
+        self.records: list[dict[str, Any]] = []
 
     def add_record(self, record_type: Memory.RecordType, content: str):
         record = {"type": record_type, "content": content}
         self.records.append(record)
         print(f"📝 add one {record_type.name} record")
 
-    def get_last_execution(self) -> Optional[str]:
+    def get_last_execution(self) -> str | None:
         for record in reversed(self.records):
             if record["type"] == self.RecordType.EXECUTION:
                 return record["content"]
@@ -25,7 +25,7 @@ class Memory:
         return None
 
     def get_trajectory(self) -> str:
-        trajectorys: List[str] = []
+        trajectorys: list[str] = []
         for record in self.records:
             if record["type"] == self.RecordType.EXECUTION:
                 trajectorys.append(f"--- 上一轮尝试（代码）---\n{record['context']}")

@@ -1,5 +1,6 @@
 import logging
-from typing import Any, Callable, Dict, Optional
+from collections.abc import Callable
+from typing import Any
 
 _BUILTIN_TOOLS = []
 
@@ -13,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 class ToolExecutor:
     def __init__(self) -> None:
-        self.all_tools: Dict[str, Dict[str, Any]] = {}
+        self.all_tools: dict[str, dict[str, Any]] = {}
 
     def registerTool(self, name: str, description: str, func: Callable):
         if name in self.all_tools:
@@ -25,7 +26,7 @@ class ToolExecutor:
         for tool in _BUILTIN_TOOLS:
             self.registerTool(tool["name"], tool["description"], tool["func"])
 
-    def getTool(self, name: str) -> Optional[Callable]:
+    def getTool(self, name: str) -> Callable | None:
         return self.all_tools.get(name, {}).get("func")
 
     def getAvailableTools(self) -> str:

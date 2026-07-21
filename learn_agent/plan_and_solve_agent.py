@@ -1,6 +1,6 @@
-from .agents_llm import AgentsLLM
-from typing import List
 from ast import literal_eval
+
+from .agents_llm import AgentsLLM
 import logging
 
 logger = logging.getLogger(__name__)
@@ -23,7 +23,7 @@ class Planner:
     def __init__(self, llm_client: AgentsLLM):
         self.llm_client = llm_client
 
-    def plan(self, question: str) -> List[str]:
+    def plan(self, question: str) -> list[str]:
         prompt = PLANNER_PROMPT_TEMPLATE.format(question=question)
         messages = [{"role": "user", "content": prompt}]
 

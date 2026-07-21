@@ -1,6 +1,6 @@
 import logging
 import os
-from typing import List, Optional
+from typing import Literal
 from dotenv import load_dotenv
 from openai import OpenAI
 from openai.types.chat import ChatCompletionMessageParam
@@ -17,31 +17,40 @@ DEFAULT_LLM_TIME_OUT: int = 30
 
 load_dotenv()
 
+SUPPORTED_PROVIDERS = Literal["auto", "openai", "deepseek"]
+
 
 class AgentsLLM:
     def __init__(
         self,
-        model: Optional[str] = None,
-        api_key: Optional[str] = None,
-        base_url: Optional[str] = None,
-        timeout: Optional[int] = None,
+        model: str | None = None,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        # provider: SUPPORTED_PROVIDERS | None = None,
+        # temperature: float = 0.7,
+        # max_tokens: int | None = None,
+        timeout: int | None = None,
+        # **kwargs,
     ):
-        model_id = model or os.getenv(LLM_MODEL_ID_ENV)
-        api_key = api_key or os.getenv(LLM_API_KEY_ENV)
-        base_url = base_url or os.getenv(LLM_BASE_URL_ENV)
-        timeout = timeout or int(os.getenv(LLM_TIMEOUT_ENV, DEFAULT_LLM_TIME_OUT))
+        self.model = model or os.getenv(LLM_MODEL_ID_ENV)
+        # self.temperature = temperature
+        # self.max_tokens = max_tokens
+        # self.kwargs = kwargs
+        self.api_key = api_key or os.getenv(LLM_API_KEY_ENV)
+        self.base_url = base_url or os.getenv(LLM_BASE_URL_ENV)
+        self.timeout = timeout or int(os.getenv(LLM_TIMEOUT_ENV, DEFAULT_LLM_TIME_OUT))
 
-        if not all([model_id, api_key, base_url]):
-            raise ValueError(
-                "Model id、apikey or baseurl error. Please check .env file"
-            )
-        self.model = model_id or "deepseek-v4-flash"
-        self.client = OpenAI(api_key=api_key, base_url=base_url, timeout=timeout)
+        if not all([self.model, self.api_key, self.base_url]):
+            raise ValueError("model、apikey or baseurl error. Please check .env file")
+
+        self.client = OpenAI(
+            api_key=self.api_key, base_url=self.base_url, timeout=self.timeout
+        )
 
     # @timer
     def think(
-        self, messages: List[ChatCompletionMessageParam], temperature: float = 0
-    ) -> Optional[str]:
+        self, messages: list[ChatCompletionMessageParam], temperature: float = 0
+    ) -> str | None:
         logging.info(f"calling {self.model} model...")
         try:
             responses = self.client.chat.completions.create(
@@ -52,7 +61,7 @@ class AgentsLLM:
             )
 
             logging.info("calling llm succeed!")
-            collected_content: List[str] = []
+            collected_content: list[str] = []
             for chunk in responses:
                 content = chunk.choices[0].delta.content
                 if content:
@@ -72,7 +81,7 @@ if __name__ == "__main__":
 
     try:
         llm_client = AgentsLLM()
-        promots: List[ChatCompletionMessageParam] = [
+        promots: list[ChatCompletionMessageParam] = [
             {
                 "role": "system",
                 "content": "You are a helpfull assistant that writes Python Code.",

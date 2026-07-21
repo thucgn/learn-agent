@@ -1,4 +1,4 @@
-from typing import TypedDict, Annotated, Dict, List
+from typing import Annotated, TypedDict
 from langgraph.graph.message import add_messages
 from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
@@ -20,7 +20,7 @@ from learn_agent.agents_llm import (
 
 
 class SearchState(TypedDict):
-    messages: Annotated[List[AnyMessage], add_messages]
+    messages: Annotated[list[AnyMessage], add_messages]
     user_query: str  # user_query = llm.understand(original query)
     search_query: str  # for tavily api
     search_results: str  # result of tavily api
@@ -38,7 +38,7 @@ llm_client = init_chat_model(
 tavily_client = TavilyClient(api_key=os.getenv("TAVILY_API_KEY"))
 
 
-def understand_query_node(state: SearchState) -> Dict:
+def understand_query_node(state: SearchState) -> dict:
     user_message = state["messages"][-1].content
     understand_prompt = f""" 分析用户的查询: '{user_message}'
     请完成两个任务:
@@ -67,14 +67,14 @@ def understand_query_node(state: SearchState) -> Dict:
     }
 
 
-def tavily_search_node(state: SearchState) -> Dict:
+def tavily_search_node(state: SearchState) -> dict:
     search_query = state["search_query"]
     try:
         print(f"🔍 searching: {search_query}")
         response = tavily_client.search(
             query=search_query, search_depth="basic", max_results=5, include_answer=True
         )
-        formatted_results: List[str] = []
+        formatted_results: list[str] = []
         for result in response.get("results", []):
             formatted_results.append(f"- {result['title']}: {result['content']}")
 
@@ -97,7 +97,7 @@ def tavily_search_node(state: SearchState) -> Dict:
         }
 
 
-def generate_answer_node(state: SearchState) -> Dict:
+def generate_answer_node(state: SearchState) -> dict:
     if state["step"] == "search_failed":
         fallback_prompt = f"搜索API暂时不可用，请基于您的知识回答用户的问题: \n用户问题: {state['user_query']}"
         response = llm_client.invoke([SystemMessage(content=fallback_prompt)])
