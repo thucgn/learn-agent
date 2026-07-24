@@ -117,16 +117,16 @@ class AgentsLLM:
         if self.provider == "openai":
             return "gpt-5.5"
         if self.provider == "deepseek":
-            return "deepseek-v4-pro"
+            return "deepseek-v4-flash"
 
         # detemine by base_url
         lc_base_url = self.base_url.lower()
         if "openai" in lc_base_url:
             return "gpt-5.5"
         if "deepseek" in lc_base_url:
-            return "deepseek-v4-pro"
+            return "deepseek-v4-flash"
         # default model
-        return "deepseek-v4-pro"
+        return "deepseek-v4-flash"
 
     # @timer
     def stream_invoke(self, messages: list[dict[str, str]], **kwargs) -> Iterator[str]:
@@ -152,11 +152,11 @@ class AgentsLLM:
             for chunk in responses:
                 content = chunk.choices[0].delta.content
                 if content:
-                    print(content, end="", flush=True)
+                    # print(content, end="", flush=True)
                     yield content
                     # collected_content.append(content)
 
-            print()
+            # print()
             # return "".join(collected_content)
 
         except Exception as e:
