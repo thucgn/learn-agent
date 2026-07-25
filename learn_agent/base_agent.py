@@ -1,8 +1,14 @@
+from __future__ import annotations
+
 from .agent import Agent
 from .config import Config
 from .message import Message
 from .agents_llm import AgentsLLM
 from collections.abc import Iterator
+import logging
+import re
+
+logger = logging.getLogger(__name__)
 
 
 class BaseAgent(Agent):
@@ -12,39 +18,66 @@ class BaseAgent(Agent):
         llm: AgentsLLM,
         system_prompt: str | None = None,
         config: Config | None = None,
+        tool_registry: "ToolRegistry" | None = None,
+        enable_tool_calling: bool = True,
     ):
         super().__init__(name, llm, system_prompt, config)
+        self.tool_registry = tool_registry
+        self.enable_tool_calling = enable_tool_calling
+        logger.info(f"{name} initialized! enable tool calling: {enable_tool_calling}")
 
-    def _build_message_with_context(self, input_text: str) -> list[dict[str, str]]:
-        # construct context
-        messages: list[dict[str, str]] = []
-        # 1. system prompt
-        if self.system_prompt:
-            messages.append({"role": "system", "content": self.system_prompt})
+    def run(self, input_text: str, max_steps: int = 3, **kwargs) -> str:
 
-        # 2. history
-        for msg in self._histroy:
-            messages.append({"role": msg.role, "content": msg.content})
+        # build with system prompt, history, and tools
+        messages = self._build_prompt(input_text)
 
-        # 3. user prompt
-        messages.append({"role": "user", "content": input_text})
-        return messages
+        # simple run or run with tools
+        if not self.enable_tool_calling:
+            response = self.llm.invoke(messages=messages, **kwargs)
+        else:
+            response = self._run_with_tools(
+                messages=messages, max_steps=max_steps, **kwargs
+            )
 
-    def _save_dialogue_to_history(self, input_text: str, response: str):
-        # save dialogue to history
-        self.add_message(Message("user", input_text))
-        self.add_message(Message("assistant", response))
-
-    def run(self, input_text: str, **kwargs) -> str:
-
-        messages = self._build_message_with_context(input_text)
-        response = self.llm.invoke(messages=messages, **kwargs)
         self._save_dialogue_to_history(input_text=input_text, response=response)
-
         return response
 
+    def _run_with_tools(
+        self, messages: list[dict[str, str]], max_steps: int, **kwargs
+    ) -> str:
+
+        final_response = None
+        for step in range(max_steps):
+            response = self.llm.invoke(messages, **kwargs)
+            if self.enable_tool_calling:
+                tool_calls = self._parse_tool_calls(response)
+                if tool_calls:
+                    logger.info(f"🔧 step {step}: total {len(tool_calls)} tool calls")
+                    results: list[str] = []  # results of tool_calls
+                    clean_response = response
+                    #! execute tool_call one by one, may be parallel
+                    for tcall in tool_calls:
+                        result = self._execute_tool_call(
+                            tcall["tool_name"], tcall["arguments"]
+                        )
+                        results.append(result)
+                        # remove tool call of response
+                        clean_response.replace(tcall["original"], "")
+
+                    # add clean response and results of toolcalls to context
+                    messages.append({"role": "assistant", "content": clean_response})
+                    messages.append({"role": "user", "content":f"工具执行结果:\n{"\n\n".join(results)}\n\n请基于这些结果给出完整的回答。"})
+                    continue
+            final_response = response
+            break
+        
+        if not final_response: #up to max_steps
+            final_response = self.llm.invoke(messages, **kwargs)
+
+        return final_response
+
     def stream_run(self, input_text: str, **kwargs) -> Iterator[str]:
-        messages = self._build_message_with_context(input_text)
+        messages = self._build_prompt(input_text)
         response_part: list[str] = []
         response = self.llm.stream_invoke(messages=messages, **kwargs)
         for chunk in response:
@@ -54,3 +87,86 @@ class BaseAgent(Agent):
         self._save_dialogue_to_history(
             input_text=input_text, response="".join(response_part)
         )
+
+    def _build_prompt(self, input_text: str) -> list[dict[str, str]]:
+
+        # system prompt
+        sys_prompt = self.system_prompt or "你是一个有用的AI助手"
+
+        # tool prompt
+        tools_decription = self.tool_registry.get_tools_description()
+        tool_prompt = ""
+        if (
+            self.enable_tool_calling
+            and tools_decription
+            and tools_decription != "暂无可用工具"
+        ):
+            tool_prompt = f"""
+            
+            ## 可用工具
+            你可以使用以下工具帮助回答问题:
+            {tools_decription}
+            
+            ## 工具调用格式
+            当需要使用工具时，请使用以下格式:
+            `[TOOL_CALL:{{tool_name}}:{{arguments}}]`
+            例如: `[TOOL_CALL:search:Python编程]` 或者 `[TOOL_CALL:memory:recall=用户信息]`
+            
+            工具调用结果会自动插入到对话中，然后你可以基于结果继续回答。
+            """
+
+        # construct context
+        messages: list[dict[str, str]] = []
+        messages.append({"role": "system", "content": sys_prompt + tool_prompt})
+
+        # 2. history
+        for msg in self._histroy:
+            messages.append({"role": msg.role, "content": msg.content})
+
+        # 3. user prompt
+        messages.append({"role": "user", "content": input_text})
+        return messages
+
+    def _parse_tool_calls(self, text: str) -> list[dict[str, str]]:
+        #extract tool calls in text to format: {"tool_name":..., "arguments":..., "original":...}
+        pattern = r'\[TOOL_CALL:([^:]+):([^\]]+)\]'
+        matches = re.findall(pattern, text)
+        
+        tool_calls:list[dict[str, str]] = []
+        for name, params in matches:
+            tool_calls.append({
+                "tool_name":name.strip(),
+                "arguments":params.strip(),
+                "original":f"[TOOL_CALL]:{name}:{params}]"
+            })
+        return tool_calls
+
+    def _execute_tool_call(self, tool_name: str, arguments: str) -> str:
+        if not self.tool_registry:
+            return f"错误: 没有配置工具注册表"
+        if not self.enable_tool_calling:
+            logger.error("call execute_tool_call, but enable_tool_calling is false")
+            raise ValueError("没有启用tool call")
+        
+        try:
+            args_dict = self._parse_tool_arguments(tool_name, arguments)
+            tool = self.tool_registry.get_tool(tool_name)
+            if not tool:
+                return f"错误: 未找到工具 {tool_name}"
+            return f"工具 {tool_name} 执行结果: \n{tool.run(args_dict)}"
+        except Exception as e:
+            logger.error(f"call tool {tool_name} failed")
+            return f"工具调用失败:{e}"
+    
+    def _parse_tool_arguments(tool_name:str, arguments: str) -> dict[str, str]:
+        params_dict:dict[str, str] = {}
+        
+        if '=' in arguments: # key1=value1, key2=value2...
+             pairs = arguments.split(',')
+             for kv in pairs:
+                 
+
+    def _save_dialogue_to_history(self, input_text: str, response: str):
+        # save dialogue to history
+        self.add_message(Message("user", input_text))
+        self.add_message(Message("assistant", response))
