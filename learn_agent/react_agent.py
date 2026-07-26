@@ -105,8 +105,7 @@ class ReActAgent(BaseAgent):
 
             if action.startswith("[FINISH:"):
                 answer = re.match(r"\[FINISH:(.*)\]", action).group(1)  # type: ignore
-                self.add_message(Message(role="user", content=question))
-                self.add_message(Message(role="assistant", content=answer))
+                self._save_dialogue_to_history(question, answer)
                 print(f"🎉  Answer: {answer}")
                 return answer
 
@@ -126,6 +125,5 @@ class ReActAgent(BaseAgent):
 
         logger.info(f"reach the max steps {self.max_steps} and stop!")
         answer = "抱歉，我无法再限定步数内完成这个任务。"
-        self.add_message(Message(role="user", content=question))
-        self.add_message(Message(role="assistant", content=answer))
+        self._save_dialogue_to_history(question, answer)
         return answer

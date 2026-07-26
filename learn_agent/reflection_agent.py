@@ -2,6 +2,8 @@ from __future__ import annotations
 from .agents_llm import AgentsLLM
 from enum import Enum
 from typing import Any
+from .agent import Agent
+from .config import Config
 
 
 class Memory:
@@ -79,8 +81,15 @@ REFINE_PROMPT_TEMPLATE = """
 """
 
 
-class ReflectionAgent:
-    def __init__(self, llm_client: AgentsLLM, max_steps: int = 3):
+class ReflectionAgent(Agent):
+    def __init__(
+        self,
+        name: str,
+        llm_client: AgentsLLM,
+        system_prompt: str | None = None,
+        config: Config | None = None,
+        max_steps: int = 3,
+    ):
         self.llm_client = llm_client
         self.memory = Memory()
         self.max_steps = max_steps
