@@ -2,8 +2,12 @@ from __future__ import annotations
 from .agents_llm import AgentsLLM
 from enum import Enum
 from typing import Any
-from .agent import Agent
+from .base_agent import BaseAgent
 from .config import Config
+
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class Memory:
@@ -35,98 +39,120 @@ class Memory:
                 trajectorys.append(f"--- 评审员反馈 ---\n{record['content']}")
         return "\n\n".join(trajectorys)
 
-
-INITIAL_PROMPT_TEMPLATE = """
-你是一位资深的Python程序员。请根据以下要求，编写一个Python函数。
-你的代码必须包含完整的函数签名、文档字符串，并遵循PEP 8编码规范
-
-要求: {question}
-
-请直接输出代码，不要包含任何额外的解释。
-"""
-
-REFLECTION_PROMPT_TEMPLATE = """
-你是一位极其严格的代码审查专家和资深算法工程师，对代码的性能有极致的要求。
-你的任务是审查以下Python代码，并专注于其在<strong>算法效率</strong>上的主要瓶颈。
-
-# 原始任务:
-{question}
-
-# 待审查的代码:
-```python
-{code}
-```
-
-请分析代码的时间复杂度，并思考是否存在一种<strong>算法上更优</strong>的解决方案来显著提升性能。如果存在，请清晰
-地指出当前算法的不足，并给出具体的、可行的算法改进建议。如果代码在算法层面已经达到最优，则回答“无需改进”。
-
-请直接输出你的反馈，不要包含任何额外的解释。
-"""
-
-REFINE_PROMPT_TEMPLATE = """
-你是一位资深的Python程序员。你正在根据一位代码评审专家的反馈来优化你的代码。
-
-# 原始任务
-{question}
-
-# 你上一轮尝试的代码：
-{last_code}
-
-# 评审员的反馈
-{feedback}
-
-请根据评审员的反馈，生成一个优化后的新版本代码。
-你的代码必须包含完整的函数签名、文档字符串，并遵循PEP 8编码规范。
-请直接输出优化后的代码，不要包含任何额外的解释。
-"""
+    def clear(self):
+        self.records.clear()
 
 
-class ReflectionAgent(Agent):
+DEFAULT_REFLECTION_PROMPTS = {
+    "initial": """
+    请根据以下要求完成任务:
+    
+    任务: {task}
+    
+    请提供一个完整、准确的回答。
+    """,
+    "reflect": """
+    请仔细审查一下回答，并找出可能的问题或修改空间。
+    
+    # 原始任务:
+    {task}
+    
+    # 当前回答:
+    {content}
+    
+    请分析这个回答的质量，指出不足之处，并提出具体的改进建议。
+    如果回答已经很好，请回答"无需改进"。
+    """,
+    "refine": """
+    请根据反馈意见改进你的回答:
+    
+    # 原始任务:
+    {task}
+    
+    # 上一轮回答:
+    {last_attempt}
+    
+    # 反馈意见:
+    {feedback}
+    
+    请提供一个改进后的回答。
+    """,
+}
+
+
+class ReflectionAgent(BaseAgent):
     def __init__(
         self,
         name: str,
         llm_client: AgentsLLM,
         system_prompt: str | None = None,
         config: Config | None = None,
+        custom_prompts: str | None = None,
         max_steps: int = 3,
     ):
-        self.llm_client = llm_client
+        super().__init__(
+            name,
+            llm_client,
+            system_prompt,
+            config,
+            tool_registry=None,
+            enable_tool_calling=False,
+        )
         self.memory = Memory()
         self.max_steps = max_steps
+        self.prompts = (
+            custom_prompts if custom_prompts is not None else DEFAULT_REFLECTION_PROMPTS
+        )
 
     def run(self, question: str):
-        init_prompt = INITIAL_PROMPT_TEMPLATE.format(question=question)
+        extra_body = {"thinking": {"type": "disabled"}}
+        logger.warning("!!!为了加速，目前禁用了思考模式!")
+        self.memory.clear()
+        init_prompt = self.prompts["initial"].format(task=question)
         messages = [{"role": "user", "content": init_prompt}]
         print(f"initial step")
-        init_code = self.llm_client.think(messages)
+        init_code = self.llm.invoke(messages, extra_body=extra_body)
         print(f"--- initial output ---\n{init_code}\n")
         self.memory.add_record(Memory.RecordType.EXECUTION, init_code)
         for i in range(self.max_steps):
             print(f"--- step {i+1} ---")
             print("--- reflecting ---")
             last_code = self.memory.get_last_execution()
-            reflection_prompt = REFLECTION_PROMPT_TEMPLATE.format(
-                question=question, code=last_code
+            reflection_prompt = self.prompts["reflect"].format(
+                task=question, content=last_code
             )
             messages = [{"role": "user", "content": reflection_prompt}]
-            feedback = self.llm_client.think(messages)
+            feedback_parts: list[str] = []
+            # using stream mode to avoid timeout
+            for chunk in self.llm.stream_invoke(messages, extra_body=extra_body):
+                print(chunk, end="", flush=True)
+                feedback_parts.append(chunk)
+            print()
+            # feedback = self.llm.invoke(messages)
+            feedback = "".join(feedback_parts)
             self.memory.add_record(Memory.RecordType.REFLECTION, feedback)
 
-            if "无需改进" in feedback:
+            if "无需改进" in feedback or "no need for improvement" in feedback.lower():
                 print(
                     "\n✅ The reflection suggests the code needs no more changes; the task is done."
                 )
                 break
 
-            print(f"--- feedback ---\n{feedback}")
-
-            refine_prompt = REFINE_PROMPT_TEMPLATE.format(
-                question=question, last_code=last_code, feedback=feedback
+            refine_prompt = self.prompts["refine"].format(
+                task=question, last_attempt=last_code, feedback=feedback
             )
             messages = [{"role": "user", "content": refine_prompt}]
-            refine_code = self.llm_client.think(messages)
+            refine_code_parts: list[str] = []
+            print(f"--- refine ---\n")
+            for chunk in self.llm.stream_invoke(messages, extra_body=extra_body):
+                print(chunk, end="", flush=True)
+                refine_code_parts.append(chunk)
+            print()
+            # refine_code = self.llm.invoke(messages)
+            refine_code = "".join(refine_code_parts)
             self.memory.add_record(Memory.RecordType.EXECUTION, refine_code)
 
         final_code = self.memory.get_last_execution()
+        self._save_dialogue_to_history(question, final_code)
         # print(f"--- finish ---\n answer: ```python\n{final_code}\n```")
         return final_code
