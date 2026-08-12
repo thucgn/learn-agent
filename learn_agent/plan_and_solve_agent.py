@@ -1,6 +1,8 @@
 from ast import literal_eval
 
 from .agents_llm import AgentsLLM
+from .agent import Agent
+from .config import Config
 import logging
 
 logger = logging.getLogger(__name__)
@@ -20,11 +22,12 @@ PLANNER_PROMPT_TEMPLATE = """
 
 
 class Planner:
-    def __init__(self, llm_client: AgentsLLM):
+    def __init__(self, llm_client: AgentsLLM, prompt: str | None = None):
         self.llm_client = llm_client
+        self._prompt = prompt or PLANNER_PROMPT_TEMPLATE
 
     def plan(self, question: str) -> list[str]:
-        prompt = PLANNER_PROMPT_TEMPLATE.format(question=question)
+        prompt = self._prompt.format(question=question)
         messages = [{"role": "user", "content": prompt}]
 
         print("--- planning ---")
@@ -64,14 +67,15 @@ EXECUTOR_PROMPT_TEMPLATE = """
 
 
 class Executor:
-    def __init__(self, llm_client: AgentsLLM):
+    def __init__(self, llm_client: AgentsLLM, prompt: str | None = None):
         self.llm_client = llm_client
+        self._prompt = prompt or EXECUTOR_PROMPT_TEMPLATE
 
     def execute(self, question: str, plan: list[str]) -> str:
         history = ""
         for i, task in enumerate(plan):
             print(f"\n--- step {i+1} ---")
-            prompt = EXECUTOR_PROMPT_TEMPLATE.format(
+            prompt = self._prompt.format(
                 question=question, plan=plan, history=history, current_step=task
             )
             messages = [{"role": "user", "content": prompt}]
@@ -84,17 +88,30 @@ class Executor:
         return answer
 
 
-class PlanAndSolveAgent:
-    def __init__(self, llm_client: AgentsLLM):
-        self.planner = Planner(llm_client)
-        self.executor = Executor(llm_client)
+class PlanAndSolveAgent(Agent):
+    def __init__(
+        self,
+        name: str,
+        llm: AgentsLLM,
+        system_prompt: str | None = None,
+        config: Config | None = None,
+        custom_prompts: dict[str, str] | None = None,
+    ):
+        super().__init__(name, llm, system_prompt, config)
+        planner_prompt = custom_prompts.get("planner") if custom_prompts else None
+        executor_prompt = custom_prompts.get("executor") if custom_prompts else None
+        self.planner = Planner(self.llm, planner_prompt)
+        self.executor = Executor(self.llm, executor_prompt)
 
-    def run(self, question: str):
+    def run(self, question: str) -> str:
         print(f"\n --- begin question: {question}")
         plan = self.planner.plan(question)
         if not plan:
             logger.error("plan failed, exit!")
-            return
+            answer = "生成执行计划失败，任务终止！"
+            self._save_dialogue_to_history(question, answer)
+            return answer
 
         answer = self.executor.execute(question=question, plan=plan)
-        print(f"\n --- finished --- answer: {answer}")
+        self._save_dialogue_to_history(question, answer)
+        return answer

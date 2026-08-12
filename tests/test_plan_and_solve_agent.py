@@ -8,6 +8,7 @@ def test_plan_and_solve_agent():
         "周三卖出的数量比周二少了5个。请问这三天总共卖出了多少个苹果?"
     )
     llm_client = AgentsLLM()
-    agent = PlanAndSolveAgent(llm_client)
-    agent.run(question)
-    assert 1
+    agent = PlanAndSolveAgent("planAndSolve", llm_client)
+    answer = agent.run(question)
+    print(answer)
+    assert answer is not None
