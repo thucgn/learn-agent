@@ -193,11 +193,6 @@ class BaseAgent(Agent):
 
         return params_dict
 
-    def _save_dialogue_to_history(self, input_text: str, response: str):
-        # save dialogue to history
-        self.add_message(Message("user", input_text))
-        self.add_message(Message("assistant", response))
-
     def add_tool(self, tool):
         if not self.tool_registry:
             self.tool_registry = ToolRegistry()

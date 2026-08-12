@@ -31,5 +31,10 @@ class Agent(ABC):
     def get_history(self) -> list[Message]:
         return self._histroy.copy()
 
+    def _save_dialogue_to_history(self, input_text: str, response: str):
+        # save dialogue to history
+        self.add_message(Message("user", input_text))
+        self.add_message(Message("assistant", response))
+
     def __str__(self) -> str:
         return f"BaseAgent(name={self.name}, provider={self.llm.provider})"

@@ -145,6 +145,11 @@ class AgentsLLM:
                 ),
                 max_tokens=kwargs.get("max_tokens", self.max_tokens),
                 stream=True,
+                **{
+                    k: v
+                    for k, v in kwargs.items()
+                    if k not in ["temperature", "max_completion_tokens"]
+                },
             )
 
             logging.debug("calling llm succeed!")

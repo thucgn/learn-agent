@@ -2,7 +2,7 @@ from __future__ import annotations
 from .agents_llm import AgentsLLM
 from enum import Enum
 from typing import Any
-from .base_agent import BaseAgent
+from .agent import Agent
 from .config import Config
 
 import logging
@@ -47,7 +47,7 @@ DEFAULT_REFLECTION_PROMPTS = {
     "initial": """
     请根据以下要求完成任务:
     
-    任务: {task}
+    任务: {question}
     
     请提供一个完整、准确的回答。
     """,
@@ -55,7 +55,7 @@ DEFAULT_REFLECTION_PROMPTS = {
     请仔细审查一下回答，并找出可能的问题或修改空间。
     
     # 原始任务:
-    {task}
+    {question}
     
     # 当前回答:
     {content}
@@ -67,7 +67,7 @@ DEFAULT_REFLECTION_PROMPTS = {
     请根据反馈意见改进你的回答:
     
     # 原始任务:
-    {task}
+    {question}
     
     # 上一轮回答:
     {last_attempt}
@@ -80,38 +80,31 @@ DEFAULT_REFLECTION_PROMPTS = {
 }
 
 
-class ReflectionAgent(BaseAgent):
+class ReflectionAgent(Agent):
     def __init__(
         self,
         name: str,
-        llm_client: AgentsLLM,
+        llm: AgentsLLM,
         system_prompt: str | None = None,
         config: Config | None = None,
         custom_prompts: str | None = None,
         max_steps: int = 3,
     ):
-        super().__init__(
-            name,
-            llm_client,
-            system_prompt,
-            config,
-            tool_registry=None,
-            enable_tool_calling=False,
-        )
+        super().__init__(name, llm, system_prompt, config)
         self.memory = Memory()
         self.max_steps = max_steps
         self.prompts = (
             custom_prompts if custom_prompts is not None else DEFAULT_REFLECTION_PROMPTS
         )
 
-    def run(self, question: str):
+    def run(self, question: str, **kwargs):
         extra_body = {"thinking": {"type": "disabled"}}
         logger.warning("!!!为了加速，目前禁用了思考模式!")
         self.memory.clear()
-        init_prompt = self.prompts["initial"].format(task=question)
+        init_prompt = self.prompts["initial"].format(question=question)
         messages = [{"role": "user", "content": init_prompt}]
         print(f"initial step")
-        init_code = self.llm.invoke(messages, extra_body=extra_body)
+        init_code = self.llm.invoke(messages, extra_body=extra_body, **kwargs)
         print(f"--- initial output ---\n{init_code}\n")
         self.memory.add_record(Memory.RecordType.EXECUTION, init_code)
         for i in range(self.max_steps):
@@ -119,12 +112,14 @@ class ReflectionAgent(BaseAgent):
             print("--- reflecting ---")
             last_code = self.memory.get_last_execution()
             reflection_prompt = self.prompts["reflect"].format(
-                task=question, content=last_code
+                question=question, content=last_code
             )
             messages = [{"role": "user", "content": reflection_prompt}]
             feedback_parts: list[str] = []
             # using stream mode to avoid timeout
-            for chunk in self.llm.stream_invoke(messages, extra_body=extra_body):
+            for chunk in self.llm.stream_invoke(
+                messages, extra_body=extra_body, **kwargs
+            ):
                 print(chunk, end="", flush=True)
                 feedback_parts.append(chunk)
             print()
@@ -139,12 +134,14 @@ class ReflectionAgent(BaseAgent):
                 break
 
             refine_prompt = self.prompts["refine"].format(
-                task=question, last_attempt=last_code, feedback=feedback
+                question=question, last_attempt=last_code, feedback=feedback
             )
             messages = [{"role": "user", "content": refine_prompt}]
             refine_code_parts: list[str] = []
             print(f"--- refine ---\n")
-            for chunk in self.llm.stream_invoke(messages, extra_body=extra_body):
+            for chunk in self.llm.stream_invoke(
+                messages, extra_body=extra_body, **kwargs
+            ):
                 print(chunk, end="", flush=True)
                 refine_code_parts.append(chunk)
             print()
